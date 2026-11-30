@@ -47,8 +47,13 @@ jobs:
           version: 2.121.0
       # A throwaway local stack (Postgres, Auth, REST, Mailpit) with every
       # migration applied: the tests never touch production.
-      - name: Start local Supabase
-        run: supabase start -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,supavisor,realtime,postgres-meta
+      # The test browser installs while the stack starts (~20s saved per run).
+      - name: Start local Supabase (and install the test browser meanwhile)
+        run: |
+          npx playwright install --with-deps chromium > "$RUNNER_TEMP/playwright-install.log" 2>&1 &
+          browser=$!
+          supabase start -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,supavisor,realtime,postgres-meta
+          wait "$browser" || { cat "$RUNNER_TEMP/playwright-install.log"; exit 1; }
       - name: Export local Supabase settings
         run: |
           eval "$(supabase status -o env)"
@@ -58,7 +63,6 @@ jobs:
             echo "E2E_SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
             echo "E2E_MAILPIT_URL=$MAILPIT_URL"
           } >> "$GITHUB_ENV"
-      - run: npx playwright install --with-deps chromium
       - name: Playwright (flows, keyboard, axe WCAG 2.2 A/AA)
         run: npm run test:e2e
       - uses: actions/upload-artifact@v7

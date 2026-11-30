@@ -9,7 +9,7 @@ const lanAddresses = Object.values(networkInterfaces())
   .map((iface) => iface!.address);
 
 const securityHeaders = [
-  // Outbound deal links never leak which page or search sent the visitor.
+  // Outbound deal links never leak which page sent the visitor.
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
