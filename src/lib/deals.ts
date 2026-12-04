@@ -64,21 +64,24 @@ export function filterDeals(deals: Deal[], { category, filters = [] }: DealQuery
 }
 
 const isEpic = (d: Deal) => d.source_key?.startsWith("epic:") ?? false;
+/** Store giveaways anyone can claim online, wherever they live. */
+const isOnlineGiveaway = (d: Deal) => /^(gog|steam):/.test(d.source_key ?? "");
 
 /**
- * The featured spot at the top of Pure Freebies. Epic's weekly free games are
- * reliable but always there, so they're the fallback rather than the default:
+ * The featured spot at the top of Pure Freebies. It should be something any
+ * visitor can claim, so restaurant and in-store freebies (most of the feed,
+ * and often a chain with few locations) are never picked automatically:
  *   1. deals an admin featured by hand (other than Epic's automatic flag),
- *   2. otherwise the most urgent other freebie (itch.io games excluded: they
- *      have their own folder),
- *   3. otherwise Epic's featured games, as before.
+ *   2. otherwise a GOG or Steam giveaway, the one ending soonest (rarer than
+ *      Epic's weekly games, so worth the spotlight while they last),
+ *   3. otherwise Epic's featured games.
  * Expects the list already sorted (sortDeals), so the first candidate ends soonest.
  */
 export function pickHeroes(deals: Deal[]): Deal[] {
   const handPicked = deals.filter((d) => d.is_hero_featured && !isEpic(d));
   if (handPicked.length) return handPicked;
-  const other = deals.find((d) => !isEpic(d) && d.merchant !== ITCH_MERCHANT);
-  if (other) return [other];
+  const giveaway = deals.find(isOnlineGiveaway);
+  if (giveaway) return [giveaway];
   return deals.filter((d) => d.is_hero_featured);
 }
 

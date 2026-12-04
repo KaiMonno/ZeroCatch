@@ -102,14 +102,19 @@ describe("pickHeroes", () => {
     expect(titles(pickHeroes(sortDeals([epic("Game A"), epic("Game B"), itch])))).toEqual(["Game A", "Game B"]);
   });
 
-  it("features another freebie instead, the one ending soonest", () => {
+  it("features a GOG or Steam giveaway instead, the one ending soonest", () => {
     const deals = sortDeals([
       epic("Game A"),
       itch,
-      deal({ title: "Burger, ends in a month", expires_at: at(24 * 30) }),
-      deal({ title: "Park day, ends tonight", expires_at: at(6) }),
+      deal({ title: "GOG game", merchant: "GOG", source_key: "gog:giveaway:x", expires_at: at(24 * 3) }),
+      deal({ title: "Steam game", merchant: "Steam", source_key: "steam:1", expires_at: at(24) }),
     ]);
-    expect(titles(pickHeroes(deals))).toEqual(["Park day, ends tonight"]);
+    expect(titles(pickHeroes(deals))).toEqual(["Steam game"]);
+  });
+
+  it("never features a restaurant or in-store freebie on its own", () => {
+    const burger = deal({ title: "Free burger at one chain", source_key: "freebieshark:1", expires_at: at(6) });
+    expect(titles(pickHeroes(sortDeals([epic("Game A"), burger, itch])))).toEqual(["Game A"]);
   });
 
   it("prefers a deal featured by hand in the admin", () => {
