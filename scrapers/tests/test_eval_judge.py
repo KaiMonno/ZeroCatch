@@ -2,7 +2,9 @@ import unittest
 from unittest import mock
 
 from scrapers import eval_judge, judge
-from scrapers.eval_judge import Outcome, cost_line, format_report, production_outcome, rerun_outcomes, score, wilson
+from scrapers.eval_judge import (
+    Outcome, cost_line, format_report, production_outcome, rerun_outcomes, score, second_opinion_outcome, wilson,
+)
 
 LINKS = [["https://www.starbucks.com/rewards", "Starbucks Rewards"]]
 GOOD = {
@@ -82,6 +84,13 @@ class ProductionOutcomeTest(unittest.TestCase):
 
     def test_unjudged_leads_are_skipped(self):
         self.assertIsNone(production_outcome(label(True)))
+
+    def test_scores_the_stored_second_opinion(self):
+        labeled = label(False, "contest", verdict=GOOD, decision="publish")
+        self.assertIsNone(second_opinion_outcome(labeled))
+        labeled["candidate"]["second_opinion"] = {**CONTEST, "decision": "ai: contest", "model": "claude-opus-5-5"}
+        o = second_opinion_outcome(labeled)
+        self.assertEqual((o.published, o.reason, o.should_publish), (False, "contest", False))
 
 
 class RerunTest(unittest.TestCase):

@@ -37,11 +37,16 @@ from .fetch import fetch
 from .links import article_text
 
 # USD per million tokens (input, output), first-party API rates.
-PRICES = {"claude-haiku-4-5": (1.00, 5.00), "claude-haiku-5-5": (0.10, 0.50)}
+PRICES = {
+    "claude-haiku-4-5": (1.00, 5.00),
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-opus-5-5": (4.00, 20.00),
+}
 
 LABELS_QUERY = (
     "judge_labels?select=should_publish,reason,details_ok,"
-    "candidate:deal_candidates(id,title,source_url,published_at,ai_verdict,ai_model,ai_judged_at,judge_input)"
+    "candidate:deal_candidates(id,title,source_url,published_at,ai_verdict,ai_model,ai_judged_at,judge_input,second_opinion)"
     "&order=labeled_at"
 )
 
@@ -160,8 +165,31 @@ def production_outcome(label: dict) -> Outcome | None:
     )
 
 
+def second_opinion_outcome(label: dict) -> Outcome | None:
+    """The stronger model's stored call (scrapers/second_opinion.py), scored the same way."""
+    verdict = label["candidate"].get("second_opinion")
+    if not verdict:
+        return None
+    return Outcome(
+        title=label["candidate"]["title"],
+        should_publish=label["should_publish"],
+        label_reason=label["reason"],
+        published=verdict.get("decision") == "publish",
+        reason=_rule_reason(verdict),
+    )
+
+
 def _parse_time(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
+
+
+def replay_time(candidate: dict) -> datetime:
+    """When a re-judged lead is decided for: the moment it was first judged."""
+    return (
+        _parse_time(candidate.get("ai_judged_at"))
+        or _parse_time(candidate.get("published_at"))
+        or datetime.now(timezone.utc)
+    )
 
 
 def stored_or_refetched_input(candidate: dict) -> tuple[str, list[tuple[str, str]]] | None:
@@ -189,13 +217,8 @@ def rerun_outcomes(labels: list[dict], model: str) -> tuple[list[Outcome], dict[
             unavailable += 1
             continue
         text, links = given
-        when = (
-            _parse_time(candidate.get("ai_judged_at"))
-            or _parse_time(candidate.get("published_at"))
-            or datetime.now(timezone.utc)
-        )
         lead = {"title": candidate["title"], "published_at": candidate.get("published_at")}
-        verdict, deal, _ = judge.judge_lead(lead, text, links, model=model, now=when)
+        verdict, deal, _ = judge.judge_lead(lead, text, links, model=model, now=replay_time(candidate))
         for key in tokens:
             tokens[key] += verdict.get("usage", {}).get(key, 0)
         outcomes.append(
@@ -252,6 +275,10 @@ def main() -> int:
             cost_line(tokens, model, counted) + f", from {counted} verdicts with usage logged" if counted else None,
         )
     ]
+
+    if second := [o for o in map(second_opinion_outcome, labels) if o]:
+        models = sorted({label["candidate"]["second_opinion"].get("model", "?") for label in labels if label["candidate"].get("second_opinion")})
+        reports.append(format_report(f"Second opinion ({', '.join(models)}, stored)", score(second)))
 
     if args.rerun:
         if not os.environ.get("ANTHROPIC_API_KEY"):

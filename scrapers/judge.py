@@ -25,6 +25,10 @@ from .links import _host_matches
 
 MODEL = "claude-haiku-4-5"
 MAX_ARTICLE_CHARS = 20_000  # bounds cost; deal posts are far shorter than this
+# Haiku 4.5 answers directly; newer models think first, and max_tokens caps
+# thinking plus the answer, so they get room to finish.
+MAX_TOKENS = {MODEL: 1024}
+THINKING_MAX_TOKENS = 16_000
 DEFAULT_LIFETIME_DAYS = 7  # blog deals without a stated end date are short-lived
 
 # Stores whose free games come straight from their own sources (epic, steam,
@@ -112,7 +116,7 @@ def call_judge(prompt: str, model: str = MODEL) -> dict:
     client = anthropic.Anthropic()
     response = client.messages.create(
         model=model,
-        max_tokens=1024,
+        max_tokens=MAX_TOKENS.get(model, THINKING_MAX_TOKENS),
         system=RULES,
         messages=[{"role": "user", "content": prompt}],
         output_config={"format": {"type": "json_schema", "schema": VERDICT_SCHEMA}},
@@ -121,6 +125,8 @@ def call_judge(prompt: str, model: str = MODEL) -> dict:
     usage = {"input_tokens": response.usage.input_tokens, "output_tokens": response.usage.output_tokens}
     if response.stop_reason == "refusal":
         return {"qualifies": False, "rejection_reason": "unclear", "confidence": "low", "_refusal": True, "usage": usage}
+    if response.stop_reason == "max_tokens":
+        raise RuntimeError(f"{model} ran out of output tokens before finishing its verdict")
     text = next(block.text for block in response.content if block.type == "text")
     return {**json.loads(text), "usage": usage}
 

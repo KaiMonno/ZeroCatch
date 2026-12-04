@@ -1,0 +1,55 @@
+name: Judge second opinion
+
+# Re-judges every judged lead with a stronger model (scrapers/second_opinion.py)
+# and stores its call, so /admin/judge?show=disagree lists only the leads where
+# the two models disagree. Manual only: it costs a few cents per lead on
+# Opus 5.5, and leads that already have this model's opinion are skipped.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "The second model"
+        type: string
+        default: "claude-opus-5-5"
+      limit:
+        description: "Judge at most this many leads (0 = all)"
+        type: string
+        default: "0"
+      redo:
+        description: "Also re-judge leads that already have this model's opinion"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: judge-second-opinion
+
+jobs:
+  second-opinion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install AI judge SDK
+        run: pip install "anthropic>=1,<2"
+
+      - name: Re-judge with the second model
+        # Inputs reach the shell as environment variables, never spliced into the script.
+        run: |
+          args=(--model "$MODEL" --limit "$LIMIT")
+          if [ "$REDO" = "true" ]; then args+=(--redo); fi
+          python -m scrapers.second_opinion "${args[@]}"
+        env:
+          MODEL: ${{ inputs.model }}
+          LIMIT: ${{ inputs.limit }}
+          REDO: ${{ inputs.redo }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

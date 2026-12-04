@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { requireAdmin } from "@/lib/admin-session";
-import { type JudgeLabel, ratio, tallyLabels } from "@/lib/judge-audit";
+import { type JudgeLabel, type SecondOpinion, disagrees, ratio, tallyLabels } from "@/lib/judge-audit";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import type { AiVerdict } from "@/lib/types";
 import { AdminNav } from "../admin-nav";
@@ -14,11 +14,13 @@ export interface JudgedLead {
   source_url: string;
   ai_verdict: AiVerdict;
   ai_judged_at: string | null;
+  second_opinion: SecondOpinion | null;
   label: JudgeLabel | null;
 }
 
 const VIEWS = [
   { key: "todo", label: "To label" },
+  { key: "disagree", label: "Disagreements" },
   { key: "labeled", label: "Labeled" },
   { key: "all", label: "All" },
 ] as const;
@@ -43,7 +45,7 @@ async function JudgeAudit({ searchParams }: Pick<PageProps<"/admin/judge">, "sea
 
   const { data, error } = await supabase
     .from("deal_candidates")
-    .select("id, title, source, source_url, ai_verdict, ai_judged_at, judge_labels(*)")
+    .select("id, title, source, source_url, ai_verdict, ai_judged_at, second_opinion, judge_labels(*)")
     .not("ai_verdict", "is", null)
     .order("ai_judged_at", { ascending: false })
     .limit(500);
@@ -56,12 +58,26 @@ async function JudgeAudit({ searchParams }: Pick<PageProps<"/admin/judge">, "sea
   }));
   const tally = tallyLabels(leads.map((lead) => ({ verdict: lead.ai_verdict, label: lead.label })));
   const published = (lead: JudgedLead) => lead.ai_verdict.decision === "publish";
+  const disputed = (lead: JudgedLead) => disagrees(lead.ai_verdict, lead.second_opinion);
+  const inView = {
+    todo: (lead: JudgedLead) => !lead.label,
+    disagree: disputed,
+    labeled: (lead: JudgedLead) => Boolean(lead.label),
+    all: () => true,
+  }[view.key];
 
   const shown = leads
-    .filter((lead) => (view.key === "todo" ? !lead.label : view.key === "labeled" ? lead.label : true))
-    // Published verdicts first: a wrong one is a bad deal that went live.
-    .sort((a, b) => Number(published(b)) - Number(published(a)));
-  const counts = { todo: leads.length - tally.labeled, labeled: tally.labeled, all: leads.length };
+    .filter(inView)
+    // Unlabeled first in the Disagreements view, then published verdicts:
+    // a wrong one is a bad deal that went live.
+    .sort((a, b) => Number(Boolean(a.label)) - Number(Boolean(b.label)) || Number(published(b)) - Number(published(a)));
+  const secondOpinions = leads.filter((lead) => lead.second_opinion).length;
+  const counts = {
+    todo: leads.length - tally.labeled,
+    disagree: leads.filter(disputed).length,
+    labeled: tally.labeled,
+    all: leads.length,
+  };
 
   return (
     <>
@@ -71,6 +87,11 @@ async function JudgeAudit({ searchParams }: Pick<PageProps<"/admin/judge">, "sea
         <p className="text-sm text-muted">
           Your own call on each lead the AI judged: the ground truth <code>scrapers/eval_judge.py</code> scores it
           against. Open the post and decide before reading the judge&apos;s answer.
+        </p>
+        <p className="mt-1 text-sm text-muted">
+          {secondOpinions === 0
+            ? "No second opinions yet: run Actions → Judge second opinion to have a stronger model re-judge every lead."
+            : `A stronger model re-judged ${secondOpinions} of ${leads.length} leads. Disagreements lists where it would have decided differently: label those first.`}
         </p>
       </div>
 
@@ -106,7 +127,11 @@ async function JudgeAudit({ searchParams }: Pick<PageProps<"/admin/judge">, "sea
 
       {shown.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-line px-6 py-12 text-center text-sm text-muted">
-          {view.key === "todo" ? "Every judged lead is labeled." : "Nothing here yet."}
+          {view.key === "todo"
+            ? "Every judged lead is labeled."
+            : view.key === "disagree" && secondOpinions > 0
+              ? "The two models agree on every lead they both judged."
+              : "Nothing here yet."}
         </p>
       ) : (
         <ul className="flex flex-col gap-3">

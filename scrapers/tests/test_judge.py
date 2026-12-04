@@ -126,11 +126,20 @@ class CallJudgeTest(unittest.TestCase):
         self.assertEqual(verdict["usage"], {"input_tokens": 1234, "output_tokens": 56})
         self.assertEqual(verdict["rejection_reason"], "contest")
         self.assertEqual(client.messages.create.call_args.kwargs["model"], "claude-haiku-5-5")
+        # A model that thinks first gets room for it; production keeps its tight cap.
+        self.assertEqual(client.messages.create.call_args.kwargs["max_tokens"], judge.THINKING_MAX_TOKENS)
 
         client.messages.create.return_value = self._response(stop_reason="refusal", text="")
         with mock.patch.dict("sys.modules", {"anthropic": fake}):
             verdict = judge.call_judge("prompt")
         self.assertEqual((verdict["confidence"], verdict["usage"]["input_tokens"]), ("low", 1234))
+        self.assertEqual(client.messages.create.call_args.kwargs["max_tokens"], 1024)
+
+    def test_a_cut_off_answer_is_an_error_not_a_verdict(self):
+        fake = mock.Mock()
+        fake.Anthropic.return_value.messages.create.return_value = self._response(stop_reason="max_tokens", text='{"quali')
+        with mock.patch.dict("sys.modules", {"anthropic": fake}), self.assertRaisesRegex(RuntimeError, "ran out"):
+            judge.call_judge("prompt", "claude-opus-5-5")
 
 
 class ModeTest(unittest.TestCase):

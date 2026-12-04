@@ -1,5 +1,5 @@
 import { Bot, ExternalLink } from "lucide-react";
-import { JUDGE_REASONS, judgeCall, judgeRejection } from "@/lib/judge-audit";
+import { JUDGE_REASONS, disagrees, judgeCall, judgeRejection, modelName } from "@/lib/judge-audit";
 import { clearJudgeLabel, labelJudgeVerdict } from "../actions";
 import type { JudgedLead } from "./page";
 
@@ -11,12 +11,17 @@ export function JudgedLeadCard({ lead }: { lead: JudgedLead }) {
   const published = verdict.decision === "publish";
   const label = lead.label;
   const labelCall = label ? (label.should_publish ? "publish" : label.reason) : null;
+  const second = lead.second_opinion;
 
   return (
     <article className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
         <span className="rounded-md bg-white/5 px-1.5 py-0.5 font-medium uppercase tracking-wide">{lead.source}</span>
         {lead.ai_judged_at && <span>judged {lead.ai_judged_at.slice(0, 10)}</span>}
+        {/* Says that they differ, not how, so it doesn't anchor your call. */}
+        {disagrees(verdict, second) && (
+          <span className="rounded-md bg-amber-400/10 px-1.5 py-0.5 font-medium text-amber-300">models disagree</span>
+        )}
       </div>
 
       <h2 className="font-semibold leading-snug text-fg">
@@ -65,6 +70,15 @@ export function JudgedLeadCard({ lead }: { lead: JudgedLead }) {
                 )}
               </dd>
             </dl>
+          )}
+          {second && (
+            <p className="text-muted">
+              Second opinion ({modelName(second.model)}):{" "}
+              <span className={second.decision === "publish" ? "font-medium text-emerald-300" : "text-fg"}>
+                {second.decision === "publish" ? "Published" : `Rejected: ${judgeRejection(second)}`}
+              </span>
+              {second.decision === "publish" && second.title !== verdict.title && <> · as &ldquo;{second.title}&rdquo;</>}
+            </p>
           )}
           {call && !label && (
             <form action={labelJudgeVerdict}>

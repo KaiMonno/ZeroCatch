@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type JudgeLabel, judgeCall, judgeRejection, ratio, tallyLabels } from "./judge-audit";
+import { type JudgeLabel, type SecondOpinion, disagrees, judgeCall, judgeRejection, modelName, ratio, tallyLabels } from "./judge-audit";
 import type { AiVerdict } from "./types";
 
 const verdict = (patch: Partial<AiVerdict>): AiVerdict => ({
@@ -56,6 +56,22 @@ describe("tallyLabels", () => {
       { verdict: lowConfidence, label: null },
     ]);
     expect(t).toEqual({ labeled: 5, tp: 2, fp: 1, fn: 1, tn: 1, detailsOk: 1, detailsChecked: 2 });
+  });
+});
+
+describe("second opinion", () => {
+  const second = (v: AiVerdict): SecondOpinion => ({ ...v, model: "claude-opus-5-5", judged_at: "2026-12-04T00:00:00Z" });
+
+  it("disagrees only on publish versus reject", () => {
+    expect(disagrees(published, second(contest))).toBe(true);
+    expect(disagrees(contest, second(published))).toBe(true);
+    expect(disagrees(contest, second(lowConfidence))).toBe(false); // both rejected, for different reasons
+    expect(disagrees(published, null)).toBe(false);
+  });
+
+  it("names the model", () => {
+    expect(modelName("claude-opus-5-5")).toBe("Opus 5.5");
+    expect(modelName("something-else")).toBe("something-else");
   });
 });
 

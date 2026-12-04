@@ -25,7 +25,7 @@ async function seed() {
   // Labels go with their leads (on delete cascade).
   const { error: delError } = await admin.from("deal_candidates").delete().eq("source", SOURCE);
   if (delError) throw delError;
-  const lead = (key: string, title: string, aiVerdict: object, status: string) => ({
+  const lead = (key: string, title: string, aiVerdict: object, status: string, secondOpinion: object | null = null) => ({
     source: SOURCE,
     source_key: `${SOURCE}:${key}`,
     title,
@@ -34,9 +34,18 @@ async function seed() {
     ai_verdict: aiVerdict,
     ai_model: "claude-haiku-4-5",
     ai_judged_at: new Date().toISOString(),
+    second_opinion: secondOpinion,
   });
   const { error } = await admin.from("deal_candidates").insert([
-    lead("published", PUBLISHED, { ...verdict, decision: "publish" }, "approved"),
+    // The stronger model would have rejected the one that went live.
+    lead("published", PUBLISHED, { ...verdict, decision: "publish" }, "approved", {
+      ...verdict,
+      qualifies: false,
+      rejection_reason: "requires_purchase",
+      decision: "ai: requires_purchase",
+      model: "claude-opus-5-5",
+      judged_at: new Date().toISOString(),
+    }),
     lead("contest", CONTEST, { ...verdict, qualifies: false, rejection_reason: "contest", decision: "ai: contest" }, "rejected"),
   ]);
   if (error) throw error;
@@ -66,11 +75,20 @@ test.describe("judge audit", () => {
     await expect(page.getByRole("heading", { name: "Judge audit" })).toBeVisible();
     await expectNoA11yViolations(page, "judge audit");
 
-    // The judge's answer stays folded until asked for.
+    // The judge's answer stays folded until asked for; a disagreement is flagged without saying which way.
     const published = card(page, PUBLISHED);
+    await expect(published.getByText("models disagree")).toBeVisible();
+    await expect(card(page, CONTEST).getByText("models disagree")).toHaveCount(0);
     await expect(published.getByText("Free coffee with the E2E app.")).toBeHidden();
     await published.getByText("Show the judge's call").click();
     await expect(published.getByText("2026-12-05 → same day")).toBeVisible();
+    await expect(published.getByText("Second opinion (Opus 5.5): Rejected: Requires a purchase")).toBeVisible();
+
+    // The Disagreements view lists only that lead.
+    await page.getByRole("link", { name: /^Disagreements/ }).click();
+    await expect(page.getByRole("article")).toHaveCount(1);
+    await expect(card(page, PUBLISHED)).toBeVisible();
+    await page.getByRole("link", { name: /^To label/ }).click();
 
     // Label the published deal from scratch: it should have been rejected.
     await published.getByLabel("Your call").selectOption("requires_purchase");

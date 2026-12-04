@@ -55,6 +55,20 @@ export function judgeRejection(verdict: AiVerdict): string {
   return verdict.decision.replace(/^ai: /, "");
 }
 
+/** A stronger model's call on the same lead (scrapers/second_opinion.py). */
+export type SecondOpinion = AiVerdict & { model: string; judged_at: string };
+
+/** True when the second model would have published and production didn't, or the reverse. */
+export function disagrees(verdict: AiVerdict, second: SecondOpinion | null): boolean {
+  return second !== null && (verdict.decision === "publish") !== (second.decision === "publish");
+}
+
+/** "claude-opus-5-5" → "Opus 5.5". */
+export function modelName(model: string): string {
+  const match = /^claude-([a-z]+)-(\d+)-(\d+)$/.exec(model);
+  return match ? `${match[1][0].toUpperCase()}${match[1].slice(1)} ${match[2]}.${match[3]}` : model;
+}
+
 export interface JudgeTally {
   labeled: number;
   /** Published, and should have been. */
