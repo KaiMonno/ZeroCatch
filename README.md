@@ -127,12 +127,14 @@ Visitors: "Report a problem" ─▶ 3 distinct reporters in 7 days hide a deal
 | Free Stuff Finder, Freebie Shark, Money Saving Mom | Feeds (robots.txt and terms permit it) → rules → strict brand-link match → AI judge → auto-publish |
 | Hip2Save (freebies category) | Re-enabled with the AI judge: rules → brand link → judge, which rejects its frequent "free with purchase" posts. The main feed stays off (~1% of posts qualified) |
 
-**AI judge** (`scrapers/judge.py`): one structured-output call per *new* lead (posts are never re-judged). It returns a verdict against the inclusion rules plus cleaned-up title, description, dates and an index into the links found in the article. It can't invent a URL. Deterministic guardrails then re-check dates, categories and the no-card rule, and only `high` confidence verdicts publish. A duplicate guard skips a deal whose brand link is already live. `AI_JUDGE_MODE` is a repository variable: `shadow` (the code default) records verdicts on the queue for comparison, and `publish` acts on them. **Production runs in `publish`** (since Oct 13): each nightly log shows `AI judge (publish, …)` with a tally of approvals and rejection reasons, then an `auto-published:` line for every deal that went live. Most nights read "no new leads", since only a handful of posts pass the keyword rules and a post is never judged twice. Without an `ANTHROPIC_API_KEY` secret the judge is off. Actual volume is about 2 judged leads a night (84 from Oct 13 to Nov 27), roughly $5/year on Haiku 4.5.
+**AI judge** (`scrapers/judge.py`): one structured-output call per *new* lead (posts are never re-judged). It returns a verdict against the inclusion rules plus cleaned-up title, description, dates and an index into the links found in the article. It can't invent a URL. Deterministic guardrails then re-check dates, categories and the no-card rule, and only `high` confidence verdicts publish. A duplicate guard skips a deal whose brand link is already live. `AI_JUDGE_MODE` is a repository variable: `shadow` (the code default) records verdicts on the queue for comparison, and `publish` acts on them. **Production runs in `publish`** (since Oct 13): each nightly log shows `AI judge (publish, …)` with a tally of approvals and rejection reasons, then an `auto-published:` line for every deal that went live. Most nights read "no new leads", since only a handful of posts pass the keyword rules and a post is never judged twice. Without an `ANTHROPIC_API_KEY` secret the judge is off. Volume, counted from the run logs: 91 verdicts from Oct 13 to Dec 1 (about 2 a night), of which 21 were approvals and 18 went live. The cost estimate is roughly $5/year on Haiku 4.5; since Dec 2026 every verdict records its token counts, so the eval reports the measured figure.
+
+**Measuring the judge:** verdicts have never had a ground truth, so there's no accuracy figure yet. `/admin/judge` lists every judged lead with the judge's answer folded away; the admin opens the post, records their own call (publish, or reject for a reason, plus whether the title, terms, dates and link were right), and only then can compare. `python -m scrapers.eval_judge` scores the nightly verdicts against those labels: publish precision (bad deals that went live), recall (freebies missed), reason agreement and details accuracy, each as counts with a 95% Wilson interval, since there are only dozens of leads. `--rerun [--model …]` replays each labeled lead through the current prompt and guardrails, on the exact input stored with it (`judge_input`), at the time it was first judged, to compare prompts or models on the same set. Run it from Actions → Judge eval; the report lands on the run's summary page.
 
 **Reports:** every deal card has "Report a problem" (rate-limited to 5/hour per visitor, using salted IP hashes, so no IPs are stored). Three distinct reporters within a week hide the deal until an admin unhides or unpublishes it at `/admin/deals`.
 
 - **Scrapers:** `python -m scrapers` (`--dry-run` to preview; `--dry-run --judge` also calls the AI). Robots.txt is honored on every fetch.
-- **Manual workflow options:** Actions → Scrape leads → Run workflow → `judge_check` (AI verdicts on current leads; writes nothing).
+- **Manual workflow options:** Actions → Scrape leads → Run workflow → `judge_check` (AI verdicts on current leads; writes nothing). Actions → Judge eval scores the judge against your labels (add `rerun` to re-judge them, optionally on another model).
 - **Scheduling:** Vercel Cron (`vercel.json`, free plan: within the hour) calls `/api/cron/scrape`, which starts the scrape workflow through GitHub's API. GitHub's own `schedule` fires 5-10 hours later and acts as a second pass for posts from the US morning. Needs `CRON_SECRET` and `GITHUB_DISPATCH_TOKEN` in Vercel.
 - **Housekeeping** (`run_housekeeping()`, nightly): auto-rejects leads whose date has passed and leads pending for 14 days (calendar leads, queued 21 days ahead, wait until their date is over), deletes deals expired over 90 days ago, prunes login-failure and sign-in-email records.
 - **Admin auth:** single password, HMAC-signed cookie, lockout after 5 failed attempts per IP in 15 minutes.
@@ -141,13 +143,13 @@ Visitors: "Report a problem" ─▶ 3 distinct reporters in 7 days hide a deal
 
 ```
 src/app/              home feed (tabs via searchParams), account, login, auth callback, unsubscribe, what-qualifies
-src/app/admin/        review queue + published deals: password login, server actions, shared deal form
+src/app/admin/        review queue, published deals, judge audit (labels): password login, server actions, shared deal form
 src/app/api/          cron trigger for the nightly scrape, one-click unsubscribe
 src/components/       DealCard, HeroCard, DealFolder, TabNav, FilterChips, claim/hide/report controls
 src/lib/deals.ts      the only deal data-access module (cached Supabase query + local fallback)
 src/lib/claims.ts     who's viewing: claims and hidden vendors from the account or guest cookies
 supabase/migrations/  SQL migrations (run in filename order)
-scrapers/             Python sources, AI judge, alert sender, unit tests; data/*.toml curated lists
+scrapers/             Python sources, AI judge and its eval, alert sender, unit tests; data/*.toml curated lists
 docs/screenshots/     README images
 .github/workflows/    CI (typecheck, lint, build, tests) and the nightly scrape
 ```
@@ -156,7 +158,7 @@ docs/screenshots/     README images
 
 | Phase | Scope | Status |
 | --- | --- | --- |
-| 1 | Web MVP: two tabs, badges, search and filters, PWA | Done |
+| 1 | Web MVP: two tabs, badges, filters, PWA (search was built, then removed in Nov 2026) | Done |
 | 1.5 | Data pipeline: scrapers, AI judge, curated trials and calendar, reports | Done (AI judge publishing) |
 | 3 | Accounts, "Mark claimed", hidden vendors, deal-alert emails | Done |
 | 2 | Expo mobile app on the same Supabase backend | Planned |

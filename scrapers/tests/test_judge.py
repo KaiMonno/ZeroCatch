@@ -88,6 +88,14 @@ class ApplyJudgeTest(unittest.TestCase):
         self.assertEqual((epic["status"], epic["review_note"]), ("rejected", "covered by a first-party source"))
         self.assertEqual(dict(tally), {"covered by a first-party source": 1})
 
+    def test_stores_what_the_judge_saw_even_when_the_call_fails(self):
+        ok, failed = {**lead("ok"), "_article_text": "x" * 25_000}, lead("failed")
+        with mock.patch.object(judge, "call_judge", side_effect=[GOOD, RuntimeError("timeout")]):
+            apply_judge([ok, failed], "publish", [])
+        self.assertEqual(len(ok["judge_input"]["article_text"]), judge.MAX_ARTICLE_CHARS)  # what the prompt got
+        self.assertEqual(ok["judge_input"]["links"], [list(link) for link in LINKS])
+        self.assertEqual(failed["judge_input"]["article_text"], "text")  # still pending, still replayable
+
     def test_api_errors_leave_lead_pending_and_report_once(self):
         errors: list[str] = []
         leads = [lead("a"), lead("b")]
@@ -101,6 +109,28 @@ class ApplyJudgeTest(unittest.TestCase):
         with mock.patch.object(judge, "call_judge") as call:
             apply_judge([steam], "publish", [])
         call.assert_not_called()
+
+
+class CallJudgeTest(unittest.TestCase):
+    def _response(self, stop_reason="end_turn", text='{"qualifies": false, "rejection_reason": "contest"}'):
+        block = mock.Mock(type="text", text=text)
+        usage = mock.Mock(input_tokens=1234, output_tokens=56)
+        return mock.Mock(stop_reason=stop_reason, content=[block], usage=usage)
+
+    def test_records_usage_and_model(self):
+        fake = mock.Mock()
+        client = fake.Anthropic.return_value
+        client.messages.create.return_value = self._response()
+        with mock.patch.dict("sys.modules", {"anthropic": fake}):
+            verdict = judge.call_judge("prompt", "claude-haiku-5-5")
+        self.assertEqual(verdict["usage"], {"input_tokens": 1234, "output_tokens": 56})
+        self.assertEqual(verdict["rejection_reason"], "contest")
+        self.assertEqual(client.messages.create.call_args.kwargs["model"], "claude-haiku-5-5")
+
+        client.messages.create.return_value = self._response(stop_reason="refusal", text="")
+        with mock.patch.dict("sys.modules", {"anthropic": fake}):
+            verdict = judge.call_judge("prompt")
+        self.assertEqual((verdict["confidence"], verdict["usage"]["input_tokens"]), ("low", 1234))
 
 
 class ModeTest(unittest.TestCase):

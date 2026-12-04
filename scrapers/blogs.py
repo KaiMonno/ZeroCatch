@@ -88,17 +88,21 @@ def fetch_blog_leads(max_age_days: int, stats: Counter | None = None, warnings: 
                 "suggested_expires_at": expires_at,
                 # Context for the AI judge; keys starting with "_" are never stored.
                 "_article_text": article_text(page),
-                # Only title- or merchant-matching links, so the judge can't pick an ad.
-                "_links": [
-                    (u, a)
-                    for host, u, a in brand_links(page, blog_host)
-                    if host_matches_title(host, item.title)
-                    or (merchant_domain and _host_matches(host, (merchant_domain,)))
-                ],
+                "_links": judge_links(page, blog_host, item.title, merchant_domain),
             }
     if failed and failed == len(RSS_SOURCES):
         raise RuntimeError(f"all {failed} feeds failed")
     return list(rows.values())
+
+
+def judge_links(page: str, blog_host: str, title: str, merchant_domain: str | None) -> list[tuple[str, str]]:
+    """The numbered links the judge may choose from: only links whose domain
+    matches the title or the known merchant, so it can't pick an ad."""
+    return [
+        (url, anchor)
+        for host, url, anchor in brand_links(page, blog_host)
+        if host_matches_title(host, title) or (merchant_domain and _host_matches(host, (merchant_domain,)))
+    ]
 
 
 def format_stats(stats: Counter) -> str:

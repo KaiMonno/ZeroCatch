@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { logout } from "./actions";
 
-export function AdminNav({ active }: { active: "review" | "deals" }) {
+export function AdminNav({ active }: { active: "review" | "deals" | "judge" }) {
   const links = [
     { key: "review", href: "/admin/review", label: "Review queue" },
     { key: "deals", href: "/admin/deals", label: "Published deals" },
+    { key: "judge", href: "/admin/judge", label: "Judge audit" },
   ] as const;
   return (
     <div className="flex items-center justify-between gap-3 border-b border-line pb-3">

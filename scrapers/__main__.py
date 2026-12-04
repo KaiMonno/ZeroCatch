@@ -19,13 +19,11 @@ import sys
 from collections import Counter
 from collections.abc import Callable
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
 
 from . import judge, review_notice, supabase_rest
 from .blogs import fetch_blog_leads, format_stats
 from .calendar import fetch_calendar
 from .epic import KEY_PREFIX as KEY_PREFIX_EPIC, fetch_epic_deals
-from .links import _host_matches
 from . import gog, itch, steam, trials
 
 
@@ -46,11 +44,6 @@ def _run(name: str, collector: Callable[[], object], warnings: list[str], defaul
         return default
 
 
-# Stores whose free games come straight from their own sources (epic, steam,
-# gog, itch): blog leads pointing at them are duplicates.
-FIRST_PARTY_STORES = ("epicgames.com", "steampowered.com", "gog.com", "itch.io")
-
-
 def apply_judge(leads: list[dict], mode: str, errors: list[str]) -> tuple[list[tuple[dict, dict]], Counter]:
     """Judge blog leads in place. Returns (lead, deal) pairs to publish
     (only in publish mode) and a tally of outcomes for the log."""
@@ -59,6 +52,12 @@ def apply_judge(leads: list[dict], mode: str, errors: list[str]) -> tuple[list[t
     for lead in leads:
         if "_article_text" not in lead:
             continue  # not a judged source
+        # Exactly what the judge is shown, stored so verdicts can be scored
+        # and re-run later (eval_judge.py) even if the post changes.
+        lead["judge_input"] = {
+            "article_text": lead["_article_text"][: judge.MAX_ARTICLE_CHARS],
+            "links": [list(link) for link in lead["_links"]],
+        }
         try:
             verdict, deal, reason = judge.judge_lead(lead, lead["_article_text"], lead["_links"])
         except Exception as err:
@@ -66,10 +65,6 @@ def apply_judge(leads: list[dict], mode: str, errors: list[str]) -> tuple[list[t
             if tally["error"] == 1:
                 errors.append(f"judge: {err}")
             continue  # stays a plain pending lead
-        if deal and _host_matches(urlsplit(deal["url"]).netloc.lower(), FIRST_PARTY_STORES):
-            # Blogs repost store giveaways we already publish first-hand, with
-            # exact dates and per-game links; a store-homepage copy would duplicate them.
-            deal, reason = None, "covered by a first-party source"
         index = verdict.get("brand_link_index", -1)
         brand_url = lead["_links"][index][0] if isinstance(index, int) and 0 <= index < len(lead["_links"]) else None
         lead.update(

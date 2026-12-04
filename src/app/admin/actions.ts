@@ -6,6 +6,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { endSession, passwordMatches, requireAdmin, startSession } from "@/lib/admin-session";
 import { friendlyDbError, parseDealForm } from "@/lib/deal-form";
+import { isJudgeReason } from "@/lib/judge-audit";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 
 export interface ActionState {
@@ -114,6 +115,45 @@ export async function addManualLead(_prev: ActionState, form: FormData): Promise
   if (error) return { error: error.message };
   refresh();
   return { ok: true };
+}
+
+// ── Judge audit ─────────────────────────────────────────────────────────
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Record the admin's own call on a judged lead: the ground truth the judge is scored against. */
+export async function labelJudgeVerdict(form: FormData): Promise<void> {
+  await requireAdmin();
+  const candidateId = text(form, "candidate_id");
+  const call = text(form, "call");
+  if (!UUID_RE.test(candidateId)) throw new Error("Unknown lead");
+  if (call !== "publish" && !isJudgeReason(call)) throw new Error("Pick publish or a reason");
+
+  const shouldPublish = call === "publish";
+  const details = text(form, "details");
+  const { error } = await admin()
+    .from("judge_labels")
+    .upsert(
+      {
+        candidate_id: candidateId,
+        should_publish: shouldPublish,
+        reason: shouldPublish ? null : call,
+        // Only meaningful for a deal that should be live.
+        details_ok: shouldPublish && details ? details === "right" : null,
+        note: text(form, "note").slice(0, 500) || null,
+        labeled_at: new Date().toISOString(),
+      },
+      { onConflict: "candidate_id" },
+    );
+  if (error) throw new Error(error.message);
+  refresh();
+}
+
+export async function clearJudgeLabel(form: FormData): Promise<void> {
+  await requireAdmin();
+  const { error } = await admin().from("judge_labels").delete().eq("candidate_id", text(form, "candidate_id"));
+  if (error) throw new Error(error.message);
+  refresh();
 }
 
 // ── Published deals ─────────────────────────────────────────────────────

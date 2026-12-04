@@ -7,18 +7,29 @@ Guardrails, so a wrong answer can't invent anything:
   (the model returns an index, never a URL)
 - deterministic checks re-run on the verdict (dates, categories, card rule)
 - only "high" confidence verdicts can publish; everything else is dropped
-- AI_JUDGE_MODE=shadow records verdicts without publishing, for evaluation
+- AI_JUDGE_MODE=shadow records verdicts without publishing
+- store giveaways ZeroCatch already tracks first-hand are never republished
+
+Each verdict records the tokens it used, and the lead keeps the exact input
+the judge saw (judge_input), so eval_judge.py can score verdicts against the
+admin's labels and re-run them on another model.
 """
 
 import json
 import os
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 from .dates import day_window
+from .links import _host_matches
 
 MODEL = "claude-haiku-4-5"
 MAX_ARTICLE_CHARS = 20_000  # bounds cost; deal posts are far shorter than this
 DEFAULT_LIFETIME_DAYS = 7  # blog deals without a stated end date are short-lived
+
+# Stores whose free games come straight from their own sources (epic, steam,
+# gog, itch): blog leads pointing at them are duplicates.
+FIRST_PARTY_STORES = ("epicgames.com", "steampowered.com", "gog.com", "itch.io")
 
 RULES = """You screen deal posts for ZeroCatch, a site that lists only good-faith freebies.
 
@@ -95,21 +106,23 @@ def build_prompt(lead: dict, article_text: str, links: list[tuple[str, str]]) ->
     )
 
 
-def call_judge(prompt: str) -> dict:
+def call_judge(prompt: str, model: str = MODEL) -> dict:
     import anthropic  # imported lazily: only needed when the judge is on
 
     client = anthropic.Anthropic()
     response = client.messages.create(
-        model=MODEL,
+        model=model,
         max_tokens=1024,
         system=RULES,
         messages=[{"role": "user", "content": prompt}],
         output_config={"format": {"type": "json_schema", "schema": VERDICT_SCHEMA}},
     )
+    # Measured cost: every stored verdict carries its token counts.
+    usage = {"input_tokens": response.usage.input_tokens, "output_tokens": response.usage.output_tokens}
     if response.stop_reason == "refusal":
-        return {"qualifies": False, "rejection_reason": "unclear", "confidence": "low", "_refusal": True}
+        return {"qualifies": False, "rejection_reason": "unclear", "confidence": "low", "_refusal": True, "usage": usage}
     text = next(block.text for block in response.content if block.type == "text")
-    return json.loads(text)
+    return {**json.loads(text), "usage": usage}
 
 
 def _parse_day(value: str) -> date | None:
@@ -163,8 +176,23 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def judge_lead(lead: dict, article_text: str, links: list[tuple[str, str]]) -> tuple[dict, dict | None, str]:
-    """(verdict, deal-or-None, reason). Network/API errors propagate to the caller."""
-    verdict = call_judge(build_prompt(lead, article_text, links))
-    deal, reason = verdict_to_deal(verdict, links, _now())
+def decide(verdict: dict, links: list[tuple[str, str]], now: datetime) -> tuple[dict | None, str]:
+    """The final call on a verdict: the deterministic checks, then the
+    first-party duplicate rule. Blogs repost store giveaways we already publish
+    first-hand, with exact dates and per-game links; a store-homepage copy
+    would duplicate them."""
+    deal, reason = verdict_to_deal(verdict, links, now)
+    if deal and _host_matches(urlsplit(deal["url"]).netloc.lower(), FIRST_PARTY_STORES):
+        return None, "covered by a first-party source"
+    return deal, reason
+
+
+def judge_lead(
+    lead: dict, article_text: str, links: list[tuple[str, str]], *, model: str = MODEL, now: datetime | None = None
+) -> tuple[dict, dict | None, str]:
+    """(verdict, deal-or-None, reason). Network/API errors propagate to the caller.
+    `now` is the moment the decision is for: the eval replays old leads at
+    the time they were first judged, so their dates aren't "already ended"."""
+    verdict = call_judge(build_prompt(lead, article_text, links), model)
+    deal, reason = decide(verdict, links, now or _now())
     return verdict, deal, reason

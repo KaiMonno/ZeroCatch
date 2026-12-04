@@ -62,6 +62,11 @@ export interface AiVerdict {
   requires_account: boolean;
   requires_credit_card: boolean;
   brand_url: string | null;
+  /** The offer's US calendar days (YYYY-MM-DD), or "" when the post didn't say. */
+  starts_on?: string;
+  ends_on?: string;
+  /** Tokens the call used (recorded since Dec 2026). */
+  usage?: { input_tokens: number; output_tokens: number };
   /** "publish", or the reason it was not published (e.g. "ai: contest"). */
   decision: string;
 }

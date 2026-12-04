@@ -1,0 +1,49 @@
+name: Judge eval
+
+# Scores the AI judge against the labels recorded on /admin/judge. Manual only:
+# a re-run calls the model on every labeled lead (~$0.01 per 10 leads on
+# Haiku 4.5), and nothing is written to the database. The report appears on
+# the run's summary page.
+on:
+  workflow_dispatch:
+    inputs:
+      rerun:
+        description: "Also re-run the judge on the labeled leads (costs money)"
+        type: boolean
+        default: false
+      model:
+        description: "Model for the re-run (blank = the production model)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install AI judge SDK
+        if: ${{ inputs.rerun }}
+        run: pip install "anthropic>=1,<2"
+
+      - name: Score the judge
+        # Inputs reach the shell as environment variables, never spliced into the script.
+        run: |
+          args=()
+          if [ "$RERUN" = "true" ]; then args+=(--rerun); fi
+          if [ -n "$MODEL" ]; then args+=(--model "$MODEL"); fi
+          python -m scrapers.eval_judge "${args[@]}"
+        env:
+          RERUN: ${{ inputs.rerun }}
+          MODEL: ${{ inputs.model }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
