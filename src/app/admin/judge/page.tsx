@@ -20,6 +20,7 @@ export interface JudgedLead {
 
 const VIEWS = [
   { key: "todo", label: "To label" },
+  { key: "published", label: "Published" },
   { key: "disagree", label: "Disagreements" },
   { key: "labeled", label: "Labeled" },
   { key: "all", label: "All" },
@@ -61,6 +62,7 @@ async function JudgeAudit({ searchParams }: Pick<PageProps<"/admin/judge">, "sea
   const disputed = (lead: JudgedLead) => disagrees(lead.ai_verdict, lead.second_opinion);
   const inView = {
     todo: (lead: JudgedLead) => !lead.label,
+    published,
     disagree: disputed,
     labeled: (lead: JudgedLead) => Boolean(lead.label),
     all: () => true,
@@ -68,12 +70,13 @@ async function JudgeAudit({ searchParams }: Pick<PageProps<"/admin/judge">, "sea
 
   const shown = leads
     .filter(inView)
-    // Unlabeled first in the Disagreements view, then published verdicts:
+    // Unlabeled first in the Published and Disagreements views, then published verdicts:
     // a wrong one is a bad deal that went live.
     .sort((a, b) => Number(Boolean(a.label)) - Number(Boolean(b.label)) || Number(published(b)) - Number(published(a)));
   const secondOpinions = leads.filter((lead) => lead.second_opinion).length;
   const counts = {
     todo: leads.length - tally.labeled,
+    published: leads.filter(published).length,
     disagree: leads.filter(disputed).length,
     labeled: tally.labeled,
     all: leads.length,
@@ -129,7 +132,9 @@ async function JudgeAudit({ searchParams }: Pick<PageProps<"/admin/judge">, "sea
         <p className="rounded-2xl border border-dashed border-line px-6 py-12 text-center text-sm text-muted">
           {view.key === "todo"
             ? "Every judged lead is labeled."
-            : view.key === "disagree" && secondOpinions > 0
+            : view.key === "published"
+              ? "The judge hasn't published anything yet."
+              : view.key === "disagree" && secondOpinions > 0
               ? "The two models agree on every lead they both judged."
               : "Nothing here yet."}
         </p>

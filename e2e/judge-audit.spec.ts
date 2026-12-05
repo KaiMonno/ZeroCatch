@@ -63,6 +63,7 @@ async function labelFor(title: string) {
 }
 
 const card = (page: Page, title: string) => page.getByRole("article").filter({ hasText: title });
+const tab = (page: Page, name: RegExp) => page.getByRole("navigation", { name: "Label filter" }).getByRole("link", { name });
 
 test.describe("judge audit", () => {
   test.beforeEach(seed);
@@ -84,11 +85,16 @@ test.describe("judge audit", () => {
     await expect(published.getByText("2026-12-05 → same day")).toBeVisible();
     await expect(published.getByText("Second opinion (Opus 5.5): Rejected: Requires a purchase")).toBeVisible();
 
-    // The Disagreements view lists only that lead.
-    await page.getByRole("link", { name: /^Disagreements/ }).click();
-    await expect(page.getByRole("article")).toHaveCount(1);
+    // The Published view lists only what went live.
+    await tab(page, /^Published/).click();
     await expect(card(page, PUBLISHED)).toBeVisible();
-    await page.getByRole("link", { name: /^To label/ }).click();
+    await expect(card(page, CONTEST)).toHaveCount(0);
+
+    // The Disagreements view lists only that lead.
+    await tab(page, /^Disagreements/).click();
+    await expect(card(page, PUBLISHED)).toBeVisible();
+    await expect(card(page, CONTEST)).toHaveCount(0);
+    await tab(page, /^To label/).click();
 
     // Label the published deal from scratch: it should have been rejected.
     await published.getByLabel("Your call").selectOption("requires_purchase");
@@ -109,7 +115,7 @@ test.describe("judge audit", () => {
     await expect.poll(() => labelFor(CONTEST)).toMatchObject({ should_publish: false, reason: "contest" });
 
     // Both are labeled now, so they move to the Labeled view.
-    await page.getByRole("link", { name: /^Labeled/ }).click();
+    await tab(page, /^Labeled/).click();
     await expect(card(page, PUBLISHED).getByText("Your call: Requires a purchase")).toBeVisible();
     await expect(card(page, CONTEST).getByText("Your call: Contest")).toBeVisible();
 
