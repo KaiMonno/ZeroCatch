@@ -20,7 +20,7 @@
 | Pure Freebies | Instant-Cancel Trials | Grouped indie games |
 | :---: | :---: | :---: |
 | ![Phone view of the Pure Freebies feed](docs/screenshots/mobile-feed.jpg) | ![Trials tab sorted longest first, with Card Required and Instant-Cancel Safe badges](docs/screenshots/mobile-trials.jpg) | ![A folder collapsing 15 free itch.io games into one card](docs/screenshots/mobile-itch-folder.jpg) |
-| Free with no payment method. The freebie ending soonest is featured. | Trials you can cancel on day one and keep for the full period, longest first. | Three or more itch.io giveaways fold into one card so they can't crowd the feed. |
+| Free with no payment method. A GOG or Steam giveaway is featured when there is one, otherwise Epic's weekly games. | Trials you can cancel on day one and keep for the full period, longest first. | Three or more itch.io giveaways fold into one card so they can't crowd the feed. |
 
 | Hide a vendor | Hidden vendors | Deal-alert email |
 | :---: | :---: | :---: |
@@ -117,13 +117,13 @@ Visitors: "Report a problem" ─▶ 3 distinct reporters in 7 days hide a deal
 
 | Source | Handling |
 | --- | --- |
-| Epic Games | Auto-published as hero. Next week's games are inserted early with a future `starts_at`, so the hero turns over on schedule. Synced: if Epic swaps a listed game, it's unpublished (ended weeks stay). Free-to-play games are skipped (their "giveaway" is an in-game pack) |
+| Epic Games | Auto-published, and featured at the top of the feed when there's no GOG or Steam giveaway (restaurant and in-store freebies are only featured by hand, since many visitors can't get to one). Next week's games are inserted early with a future `starts_at`, so the feed turns over on schedule. Synced: if Epic swaps a listed game, it's unpublished (ended weeks stay). Free-to-play games are skipped (their "giveaway" is an in-game pack) |
 | `scrapers/data/trials.toml` | The file is the approval: listed trials publish, removed ones unpublish |
 | `scrapers/data/food_calendar.toml` | Recurring free days: food, plus National Park fee-free days, Free Comic Book Day and Museum Day. Fixed-date entries publish 21 days ahead (hidden until the day); "~" entries go to the queue to confirm the year's date |
 | Steam free-to-keep | Auto-published if Steam's API says it's a full game at 100% off right now (DLC excluded); the end date comes from the store page's "free to keep before…" notice, and anything without one is unpublished the night it leaves the free list |
 | GOG giveaway | Auto-published; unpublished the night the homepage banner is gone |
 | itch.io sale feed | 100%-off games with an original price of at least $3.99 auto-publish, using the feed's exact `saleends` date |
-| *Removed* | PR Newswire (0 leads in six weeks) and Instagram brand accounts (0 leads; code removed Nov 27, in git history). See `scrapers/sources.py` for every source ruled out and why |
+| *Ruled out* | See `scrapers/sources.py` for every source tried or considered and why it isn't used |
 | Free Stuff Finder, Freebie Shark, Money Saving Mom | Feeds (robots.txt and terms permit it) → rules → strict brand-link match → AI judge → auto-publish |
 | Hip2Save (freebies category) | Re-enabled with the AI judge: rules → brand link → judge, which rejects its frequent "free with purchase" posts. The main feed stays off (~1% of posts qualified) |
 
@@ -131,7 +131,7 @@ Visitors: "Report a problem" ─▶ 3 distinct reporters in 7 days hide a deal
 
 **Measuring the judge:** verdicts have never had a ground truth, so there's no accuracy figure yet. `/admin/judge` lists every judged lead with the judge's answer folded away; the admin opens the post, records their own call (publish, or reject for a reason, plus whether the title, terms, dates and link were right), and only then can compare. `python -m scrapers.eval_judge` scores the nightly verdicts against those labels: publish precision (bad deals that went live), recall (freebies missed), reason agreement and details accuracy, each as counts with a 95% Wilson interval, since there are only dozens of leads. `--rerun [--model …]` replays each labeled lead through the current prompt and guardrails, on the exact input stored with it (`judge_input`), at the time it was first judged, to compare prompts or models on the same set. Run it from Actions → Judge eval; the report lands on the run's summary page.
 
-**Second opinion:** labeling every lead by hand doesn't scale, so `python -m scrapers.second_opinion` (Actions → Judge second opinion) re-judges each lead with a stronger model (Opus 5.5 by default) on the same input and guardrails and stores its call (`second_opinion`). `/admin/judge?show=disagree` lists only the leads where it and production differ on publish vs. reject, flagged without saying which way so the label isn't anchored. The labeling plan: every published verdict (a wrong one went live), every disagreement, and a random sample of the rest. Agreement between two models isn't proof, so the eval scores the second opinion against the labels too.
+**Second opinion:** labeling every lead by hand doesn't scale, so `python -m scrapers.second_opinion` (Actions → Judge second opinion) re-judges each lead with a stronger model (Opus 5.5 by default) on the same input and guardrails and stores its call (`second_opinion`). `/admin/judge?show=disagree` lists only the leads where it and production differ on publish vs. reject, flagged without saying which way so the label isn't anchored. The labeling plan: every published verdict (the Published tab, `?show=published`: a wrong one went live), every disagreement, and a random sample of the rest. Agreement between two models isn't proof, so the eval scores the second opinion against the labels too.
 
 **Reports:** every deal card has "Report a problem" (rate-limited to 5/hour per visitor, using salted IP hashes, so no IPs are stored). Three distinct reporters within a week hide the deal until an admin unhides or unpublishes it at `/admin/deals`.
 
@@ -151,9 +151,9 @@ src/components/       DealCard, HeroCard, DealFolder, TabNav, FilterChips, claim
 src/lib/deals.ts      the only deal data-access module (cached Supabase query + local fallback)
 src/lib/claims.ts     who's viewing: claims and hidden vendors from the account or guest cookies
 supabase/migrations/  SQL migrations (run in filename order)
-scrapers/             Python sources, AI judge and its eval, alert sender, unit tests; data/*.toml curated lists
+scrapers/             Python sources, AI judge, its eval and second opinion, alert sender, unit tests; data/*.toml curated lists
 docs/screenshots/     README images
-.github/workflows/    CI (typecheck, lint, build, tests) and the nightly scrape
+.github/workflows/    CI (typecheck, lint, build, tests), the nightly scrape, and the manual judge eval and second opinion
 ```
 
 ## Roadmap
